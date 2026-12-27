@@ -18,7 +18,8 @@
 </p>
 <!-- header:end -->
 
-**Legacy CAE solvers as containerised, schema-checked, differentiable software components.**
+**OpenFOAM, CalculiX and a JAX surrogate as Docker components with typed inputs and outputs, combined in a CFD to FEA
+chain and in a gradient-based cooling design.**
 
 <!-- glance:start -->
 ## At a glance
@@ -29,8 +30,7 @@
 <!-- glance:end -->
 
 
-This repository wraps three simulation tools as components built with the open-source `tesseract-core`
-toolkit and composes them into multi-physics, multi-container pipelines:
+The three components are built with the open-source `tesseract-core` toolkit:
 
 | Component | Wraps | Inputs → outputs | Differentiable |
 |---|---|---|---|
@@ -57,7 +57,7 @@ locally, on a cloud VM or on an HPC node (`Tesseract.from_url`) without changing
 
 ## Pipelines
 
-* **`pipeline/cfd_to_fea.py`**: cross-physics chain across two containers. The CFD component runs the LS-89
+* **`pipeline/cfd_to_fea.py`**: CFD and FEA in two containers. The CFD component runs the LS-89
   cascade at engine conditions in heat-transfer mode (adiabatic and isothermal runs on one mesh) and hands
   its hot-gas boundary-condition table to the FEA component, which computes the cooled vane's temperature,
   stresses and natural frequencies.
@@ -80,8 +80,7 @@ locally, on a cloud VM or on an HPC node (`Tesseract.from_url`) without changing
 14.71 kg/(s m), adiabatic wall temperature 1567-1605 K, heat transfer coefficient 0.6-3.4 kW/(m² K)) and passed
 the table to the `vane-fea` image: mean metal temperature 1153.5 K, 99th-percentile stress 625 MPa, first
 frequency 3420 Hz, energy balance 0.3 %, in 11 minutes end to end on a laptop. The same design analysed with
-the table computed outside the container gives 1153.6 K and 625 MPa: the chain is reproducible across
-environments.
+the table computed outside the container gives 1153.6 K and 625 MPa.
 
 ### Surrogate and its validation
 
@@ -92,7 +91,7 @@ tested on the other 20: mean metal temperature within 0.96 K on a 160 K range (R
 within 9 MPa (R² 0.977), first frequency within 1.9 Hz, coolant pressure drop within 7.6 kPa. The figure is
 computed from the deployed `model.json`, not from the training session.
 
-### Gradient-based cooling design, verified by the FEA container
+### Gradient-based cooling design, checked with the FEA container
 
 ![optimisation](results/optimise_cooling.png)
 
@@ -111,17 +110,16 @@ design.
 
 ## Design notes
 
-* **Schemas as contracts.** Inputs are validated before any solver starts: the FEA component rejects a
-  cooling layout that violates the wall-thickness or ligament constraints, the CFD component a blade that
-  self-intersects. Units are in the field descriptions of the OpenAPI schema.
-* **Legacy-solver hygiene.** The CFD image sources OpenFOAM's environment inside the Python process (the
+* **Input checks.** Inputs are validated before any solver starts: the FEA component rejects a cooling layout that
+  violates the wall-thickness or ligament constraints, and the CFD component rejects a blade that self-intersects.
+  Units are in the field descriptions of the OpenAPI schema.
+* **OpenFOAM and CalculiX in containers.** The CFD image sources OpenFOAM's environment inside the Python process (the
   Tesseract runtime does not use a login shell) and loads the project's compiled fvOption (`viscousWork`,
   which adds viscous heating to `rhoSimpleFoam`'s energy equation) through `LD_LIBRARY_PATH`.
-  Every solver call checks that the job really finished (CalculiX's `Job finished`, OpenFOAM's `End`)
-  rather than trusting the exit code.
-* **Gradients where they are cheap and exact.** The CFD and FEA solvers are not differentiated: their
-  adjoints would cost more than the whole study. The design loop differentiates the surrogate exactly, and
-  the expensive solvers are used where they are irreplaceable, to generate the data and to verify the answer.
+  After every solver call the output is checked for the end-of-job message (CalculiX's `Job finished`, OpenFOAM's
+  `End`) instead of relying on the exit code.
+* **Gradients.** Only the surrogate is differentiated. Adjoints of the CFD and FEA solvers would cost more than the
+  whole study, so those solvers are used to generate the training data and to check the optimum.
 
 ## Quick start
 
@@ -170,19 +168,19 @@ cax-components/
 <!-- footer:start -->
 ## The series
 
-| # | Project | Question |
+| # | Project | Contents |
 |:-:|---|---|
 | 1 | [TurboAI](https://github.com/ignaciofuertecarrasco/TurboAI) | OpenFOAM CFD of a transonic vane, checked against the wind tunnel, with a Python API |
 | 2 | [openfoam-viscous-work](https://github.com/ignaciofuertecarrasco/openfoam-viscous-work) | Viscous heating in the rhoSimpleFoam energy equation, added as an fvOption |
-| 3 | [turboai-surrogates](https://github.com/ignaciofuertecarrasco/turboai-surrogates) | How few CFD runs does a millisecond surrogate need? |
-| 4 | [turboai-shape-ml](https://github.com/ignaciofuertecarrasco/turboai-shape-ml) | Gaussian processes or a graph network over blade shape? Design checked by CFD |
-| 5 | [turboai-damage](https://github.com/ignaciofuertecarrasco/turboai-damage) | Where does a 0.4 mm defect hurt, and can a model tell without CFD? |
-| 6 | [turboai-agent](https://github.com/ignaciofuertecarrasco/turboai-agent) | The toolbox as typed tools for an LLM agent (MCP) |
+| 3 | [turboai-surrogates](https://github.com/ignaciofuertecarrasco/turboai-surrogates) | Gaussian-process surrogates over the operating range, active learning, web demo |
+| 4 | [turboai-shape-ml](https://github.com/ignaciofuertecarrasco/turboai-shape-ml) | Surrogates over the blade shape (Gaussian processes, MeshGraphNet), shape optimisation, inverse design |
+| 5 | [turboai-damage](https://github.com/ignaciofuertecarrasco/turboai-damage) | Effect of a 0.4 mm bump or dent on the loss: CFD map and hybrid surrogate |
+| 6 | [turboai-agent](https://github.com/ignaciofuertecarrasco/turboai-agent) | MCP server with the CFD and surrogate tools for an LLM agent |
 | 7 | [vane-thermomech](https://github.com/ignaciofuertecarrasco/vane-thermomech) | CAD → mesh → thermal, static and modal FEA of the cooled vane, CAM, ML data set |
 | 8 | **cax-components** (this one) | CFD, FEA and a differentiable surrogate as Tesseract components |
-| 9 | [vane-incidence](https://github.com/ignaciofuertecarrasco/vane-incidence) | What ±20° of off-design incidence does to loss, heat transfer and metal temperature |
-| 10 | [turboai-neural-operator](https://github.com/ignaciofuertecarrasco/turboai-neural-operator) | Can a neural operator learn the whole flow field from the blade geometry alone? |
-| 11 | [turboai-multifidelity](https://github.com/ignaciofuertecarrasco/turboai-multifidelity) | Many coarse-mesh runs and a few fine-mesh runs: how few fine runs are enough? |
+| 9 | [vane-incidence](https://github.com/ignaciofuertecarrasco/vane-incidence) | Loss, heat transfer and metal temperature at inlet angles from -20° to +20° |
+| 10 | [turboai-neural-operator](https://github.com/ignaciofuertecarrasco/turboai-neural-operator) | Fourier neural operator that predicts the flow field around the vane |
+| 11 | [turboai-multifidelity](https://github.com/ignaciofuertecarrasco/turboai-multifidelity) | Co-kriging with many coarse-mesh runs and a few fine-mesh runs, cost study |
 
 Overview page: https://ignaciofuertecarrasco.github.io/cax-portfolio/
 
